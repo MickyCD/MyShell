@@ -3,31 +3,41 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/wait.h>
+#include <readline/readline.h>
+#include <readline/history.h>
 
 int main(void) 
 {
     char *input = NULL; // Pointer to hold input
-    size_t len = 0; //size of input buffer
 
     while(1)
     {
         char cwd[1024];
-        if (getcwd(cwd, sizeof(cwd)) != NULL)
-        {
-            printf("%s> ", cwd); // Display current working directory as prompt
-        }
 
         fflush(stdout); // Flush the output buffer to ensure prompt is displayed
 
-        ssize_t nread = getline(&input, &len, stdin); 
-        if (nread == -1) 
+        free(input);
+
+        if (getcwd(cwd, sizeof(cwd)) != NULL)
+        {
+            char prompt[1100];
+            snprintf(prompt, sizeof(prompt), "\n%s> ", cwd);   // builds "/mnt/c/.../MyShell> "
+            input = readline(prompt);                        // prints it, reads the line
+        }
+        else
+        {
+            perror("getcwd() error"); // Print error if getcwd fails
+            input = readline("MyShell> ");    // Fallback prompt if getcwd fails
+        }
+        if (input == NULL) 
         {
             // Handle error or EOF
-            printf("\n");
             break;
         }
+        add_history(input); // Add input to history for readline functionality
         char *command[64] = {0}; // Array to hold command and arguments
         char *word = strtok(input, " \t\n"); // Tokenize input to get command
+
         int i = 0;
         while (word != NULL && i < 63)
         {
