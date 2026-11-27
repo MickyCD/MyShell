@@ -3,6 +3,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/wait.h>
+#include <fcntl.h>
 #include <readline/readline.h>
 #include <readline/history.h>
 
@@ -21,7 +22,7 @@ int main(void)
         if (getcwd(cwd, sizeof(cwd)) != NULL)
         {
             char prompt[1100];
-            snprintf(prompt, sizeof(prompt), "\n%s> ", cwd);   // builds "/mnt/c/.../MyShell> "
+            snprintf(prompt, sizeof(prompt), "%s> ", cwd);   // builds "/mnt/c/.../MyShell> "
             input = readline(prompt);                        // prints it, reads the line
         }
         else
@@ -45,6 +46,46 @@ int main(void)
             word = strtok(NULL, " \t\n");
         }
         command[i] = NULL; // Null-terminate the array
+
+        // Pull out redirections (> >> <) and their filenames, so
+        // "ls -l > out.txt" leaves command[] as {"ls", "-l", NULL}
+        char *in_file = NULL;   // file for <
+        char *out_file = NULL;  // file for > or >>
+        int append = 0;         // 1 if >>, 0 if >
+        int syntax_error = 0;
+        int j = 0;              // where the next kept word goes
+        for (int k = 0; command[k] != NULL; k++)
+        {
+            if (strcmp(command[k], ">") == 0 || strcmp(command[k], ">>") == 0 || strcmp(command[k], "<") == 0)
+            {
+                if (command[k + 1] == NULL)
+                {
+                    fprintf(stderr, "syntax error: expected a file after %s\n", command[k]);
+                    syntax_error = 1;
+                    break;
+                }
+                if (strcmp(command[k], "<") == 0)
+                {
+                    in_file = command[k + 1];
+                }
+                else
+                {
+                    out_file = command[k + 1];
+                    append = (strcmp(command[k], ">>") == 0);
+                }
+                k++; // skip the filename too
+            }
+            else
+            {
+                command[j++] = command[k]; // keep normal words, shifted left
+            }
+        }
+        command[j] = NULL;
+        if (syntax_error)
+        {
+            continue;
+        }
+
         if (command[0] == NULL)
         {
             continue; // No command entered, continue to next
@@ -74,6 +115,34 @@ int main(void)
         if (pid == 0)
         {
             // Child process
+
+            // Plug the file into slot 0 (stdin) for <
+            if (in_file != NULL)
+            {
+                int fd = open(in_file, O_RDONLY);
+                if (fd < 0)
+                {
+                    perror(in_file);
+                    exit(1);
+                }
+                dup2(fd, STDIN_FILENO);
+                close(fd);
+            }
+
+            // Plug the file into slot 1 (stdout) for > or >>
+            if (out_file != NULL)
+            {
+                int flags = O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC); //flags for writing to the file
+                int fd = open(out_file, flags, 0644); // Open the file with flags and perms
+                if (fd < 0)
+                {
+                    perror(out_file);
+                    exit(1);
+                }
+                dup2(fd, STDOUT_FILENO); //make slot point to the file
+                close(fd);
+            }
+
             if (execvp(command[0], command) == -1)
             {
                 perror(command[0]); // Print error if execvp fails
