@@ -3,3 +3,6 @@ MyShell
 
 # object files
 *.o
+
+# workspace shortcut
+*.lnk
